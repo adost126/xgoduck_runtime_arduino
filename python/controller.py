@@ -33,7 +33,7 @@ KICK_S = 0.4
 # Gentle Default pose: in Hold, every joint walks from where it stands to the
 # Default pose in this many seconds (all joints arrive together). None = jump
 # at once, as the manufacturer's code does. Only Hold uses this; no policy.
-HOLD_RAMP_S = 2.0
+HOLD_RAMP_S = 1.2
 CONTROL_PERIOD = 1.0 / 50.0
 IMU_CALIBRATION_SETTLE_S = .5
 IMU_CALIBRATION_MAX_RETRIES = 10
