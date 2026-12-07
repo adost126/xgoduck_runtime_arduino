@@ -36,6 +36,9 @@ KICK_S = 0.4
 # at once, as the manufacturer's code does. Only Hold uses this; no policy.
 HOLD_RAMP_S = 1.2
 
+PARK_HEAD_FIRST_S = 0.6  # Park: neck/head arrive first, then the legs fold.
+PARK_HEAD_INDEX = (10, 11, 12, 13)  # MOTOR_IDS positions of servos 30-33.
+
 # Park pose (MOTOR_IDS order 10-14, 20-24, 30-34): folded legs, head forward, so
 # torque can be cut without anything falling. Legs are mirrored left/right.
 PARK_DEG = [
@@ -206,7 +209,8 @@ class Controller:
         self._roulade_frames = collections.deque(maxlen=128)
         self._roulade_timing = dict(state='idle', startup_ms=None, elapsed_s=0.0)
         self._hold_ramp = None
-        self._hold_ramp_left = 0
+        self._hold_ramp_start = None
+        self._hold_ramp_tick = 0
         self.hold_pose = None  # None = Default pose; else the Hold goal (Park).
         self.sitstand_phase = 'idle'
         self.sitstand_until = 0.0
@@ -1524,17 +1528,29 @@ class Controller:
             self._hold_ramp = None
 
     def _ramp_hold_locked(self, fb, goal):
-        """Hold: move the targets from the measured pose to the goal in HOLD_RAMP_S."""
+        """Hold: move from the measured pose to the goal in HOLD_RAMP_S.
+
+        Park moves the neck/head first (PARK_HEAD_FIRST_S), then the legs, so the
+        head weight is already where it should be while the legs fold."""
         if self._hold_ramp is None:
             self._hold_ramp = [float(a) for a in fb.angles]
-            self._hold_ramp_left = max(1, round(HOLD_RAMP_S / CONTROL_PERIOD))
-        left = max(1, self._hold_ramp_left)
-        ramp = self._hold_ramp
+            self._hold_ramp_start = list(self._hold_ramp)
+            self._hold_ramp_tick = 0
+        self._hold_ramp_tick += 1
+        total = max(1, round(HOLD_RAMP_S / CONTROL_PERIOD))
+        head_ticks = round(PARK_HEAD_FIRST_S / CONTROL_PERIOD) if self.hold_pose else 0
+        out = list(self._hold_ramp)
         for i, wanted in enumerate(goal):
-            if i != MOUTH_INDEX:
-                ramp[i] += (wanted - ramp[i]) / left
-        self._hold_ramp_left = left - 1
-        out = list(ramp)
+            if i == MOUTH_INDEX:
+                continue
+            if i in PARK_HEAD_INDEX:
+                begin, length = 0, max(1, head_ticks or total)
+            else:
+                begin, length = head_ticks, total
+            frac = min(1.0, max(0.0, (self._hold_ramp_tick - begin) / length))
+            start = self._hold_ramp_start[i]
+            out[i] = start + (wanted - start) * frac
+        self._hold_ramp = list(out)
         out[MOUTH_INDEX] = goal[MOUTH_INDEX]
         return out
 

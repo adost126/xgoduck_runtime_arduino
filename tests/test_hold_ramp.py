@@ -102,13 +102,30 @@ class HoldRampTest(unittest.TestCase):
         self.f.feedback(enabled=True, angles=CRouch, targets=CRouch)
         self.c.set_hold_pose(controller.PARK_DEG)
         previous = list(CRouch)
-        for _ in range(self.ticks + 5):
+        for _ in range(2 * self.ticks + 10):
             previous = list(self.tick(previous)[7:])
         self.assertEqual([round(a, 2) for a in previous], controller.PARK_DEG)
         self.c.set_hold_pose(None)
         for _ in range(self.ticks + 5):
             previous = list(self.tick(previous)[7:])
         self.assertEqual([round(a, 2) for a in previous], self.c.policy.default_deg)
+
+    def test_park_moves_neck_and_head_first_and_the_legs_after(self):
+        legs = list(range(10))
+        head = list(controller.PARK_HEAD_INDEX)
+        self.assertEqual([MOTOR_IDS[i] for i in head], [30, 31, 32, 33])
+        self.f.feedback(enabled=True, angles=CRouch, targets=CRouch)
+        self.c.set_hold_pose(controller.PARK_DEG)
+        head_ticks = round(controller.PARK_HEAD_FIRST_S / controller.CONTROL_PERIOD)
+        previous = list(CRouch)
+        for n in range(1, head_ticks + 1):
+            previous = list(self.tick(previous)[7:])
+            if n == head_ticks // 2:
+                self.assertTrue(all(previous[i] == CRouch[i] for i in legs))  # Legs wait.
+                self.assertTrue(any(previous[i] != CRouch[i] for i in head))  # Head is already moving.
+        for i in head:
+            self.assertAlmostEqual(previous[i], controller.PARK_DEG[i], places=1)
+        self.assertTrue(all(abs(previous[i] - CRouch[i]) < 1.5 for i in legs))  # Legs just starting.
 
     def test_park_is_forgotten_when_leaving_hold(self):
         self.c.set_hold_pose(controller.PARK_DEG)
