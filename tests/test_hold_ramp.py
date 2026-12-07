@@ -21,7 +21,7 @@ class HoldRampTest(unittest.TestCase):
         self.addCleanup(self.f.doCleanups)
         self.f.make_motion(enabled=False, synchronized_clock=True)
         self.c = self.f.c
-        self.step_deg = controller.HOLD_RAMP_DPS * controller.CONTROL_PERIOD
+        self.ticks = round(controller.HOLD_RAMP_S / controller.CONTROL_PERIOD)
 
     def sent(self):
         return wire.COMMAND.unpack(self.c.bridge.notify.call_args.args[1])
@@ -44,21 +44,22 @@ class HoldRampTest(unittest.TestCase):
         self.assertEqual(list(first[7:]), CRouch)  # Arming uses measured angles.
         after = self.tick(CRouch)
         self.assertEqual(after[4], wire.HOLD)
+        far = max(abs(a - b) for i, (a, b) in enumerate(zip(self.c.policy.default_deg, CRouch)) if i != MOUTH_INDEX)
         moves = [abs(a - b) for a, b in zip(after[7:], CRouch)]
-        self.assertLessEqual(max(moves), self.step_deg + 1e-4)
-        self.assertGreater(max(moves), self.step_deg * .9)  # It really is moving.
+        self.assertLessEqual(max(moves), far / self.ticks + 1e-3)
+        self.assertGreater(max(moves), 0)  # It really is moving.
 
-    def test_every_joint_closes_in_on_the_default_pose_and_stops_there(self):
+    def test_every_joint_arrives_at_the_default_pose_in_two_seconds_and_stays(self):
         self.start_hold_from(CRouch)
         previous = list(CRouch)
-        frame = None
-        for _ in range(int(60 / self.step_deg) + 50):
+        frames = []
+        for _ in range(self.ticks + 20):
             frame = self.tick(previous)
-            target = list(frame[7:])
-            jump = max(abs(a - b) for i, (a, b) in enumerate(zip(target, previous)) if i != MOUTH_INDEX)
-            self.assertLessEqual(jump, self.step_deg + 1e-4)  # Never faster than the limit.
-            previous = target
-        self.assertEqual(list(frame[7:]), self.c.policy.default_deg)
+            previous = list(frame[7:])
+            frames.append(previous)
+        self.assertEqual(frames[self.ticks - 1], self.c.policy.default_deg)
+        self.assertEqual(frames[-1], self.c.policy.default_deg)
+        self.assertNotEqual(frames[self.ticks // 2], self.c.policy.default_deg)
 
     def test_a_joint_already_in_place_does_not_move_and_the_mouth_is_not_ramped(self):
         self.start_hold_from(DEFAULT_DEG)
@@ -74,7 +75,7 @@ class HoldRampTest(unittest.TestCase):
         frame = self.start_hold_from(CRouch)
         self.assertEqual(list(frame[7:]), CRouch)
         again = self.tick(CRouch)
-        self.assertLessEqual(max(abs(a - b) for a, b in zip(again[7:], CRouch)), self.step_deg + 1e-4)
+        self.assertLess(max(abs(a - b) for a, b in zip(again[7:], CRouch)), 2.)
 
     def test_a_new_enable_while_still_in_hold_starts_over(self):
         self.start_hold_from(CRouch)
@@ -86,7 +87,7 @@ class HoldRampTest(unittest.TestCase):
         self.assertIsNone(self.c._hold_ramp)
 
     def test_speed_none_keeps_the_manufacturers_instant_default_pose(self):
-        with patch.object(controller, 'HOLD_RAMP_DPS', None):
+        with patch.object(controller, 'HOLD_RAMP_S', None):
             self.start_hold_from(CRouch)
             frame = self.tick(CRouch)
         self.assertEqual(list(frame[7:]), self.c.policy.default_deg)

@@ -31,9 +31,9 @@ SITSTAND_STAND_ALPHAS = (0.2, 0.2)
 SITSTAND_STAND_ACTION_SCALE = 1.1
 KICK_S = 0.4
 # Gentle Default pose: in Hold, every joint walks from where it stands to the
-# Default pose at most this fast (degrees per second). None = jump at once, as
-# the manufacturer's code does. Only Hold uses this; no policy is involved.
-HOLD_RAMP_DPS = 10.0
+# Default pose in this many seconds (all joints arrive together). None = jump
+# at once, as the manufacturer's code does. Only Hold uses this; no policy.
+HOLD_RAMP_S = 2.0
 CONTROL_PERIOD = 1.0 / 50.0
 IMU_CALIBRATION_SETTLE_S = .5
 IMU_CALIBRATION_MAX_RETRIES = 10
@@ -196,6 +196,7 @@ class Controller:
         self._roulade_frames = collections.deque(maxlen=128)
         self._roulade_timing = dict(state='idle', startup_ms=None, elapsed_s=0.0)
         self._hold_ramp = None
+        self._hold_ramp_left = 0
         self.sitstand_phase = 'idle'
         self.sitstand_until = 0.0
         self.kick_until = 0.0
@@ -1490,14 +1491,16 @@ class Controller:
             return None
 
     def _ramp_hold_locked(self, fb, goal):
-        """Hold: move the targets from the measured pose to the goal at HOLD_RAMP_DPS."""
+        """Hold: move the targets from the measured pose to the goal in HOLD_RAMP_S."""
         if self._hold_ramp is None:
             self._hold_ramp = [float(a) for a in fb.angles]
-        step = HOLD_RAMP_DPS * CONTROL_PERIOD
+            self._hold_ramp_left = max(1, round(HOLD_RAMP_S / CONTROL_PERIOD))
+        left = max(1, self._hold_ramp_left)
         ramp = self._hold_ramp
         for i, wanted in enumerate(goal):
             if i != MOUTH_INDEX:
-                ramp[i] += max(-step, min(step, wanted - ramp[i]))
+                ramp[i] += (wanted - ramp[i]) / left
+        self._hold_ramp_left = left - 1
         out = list(ramp)
         out[MOUTH_INDEX] = goal[MOUTH_INDEX]
         return out
@@ -1985,7 +1988,7 @@ class Controller:
                     self.policy_needs_reset = True
             else:
                 target = list(target)
-                if mode == 'hold' and HOLD_RAMP_DPS:
+                if mode == 'hold' and HOLD_RAMP_S:
                     target = self._ramp_hold_locked(fb, target)
                 if self._roller_pose and selected is self.roller_policy:
                     self._roller_pose.apply(target, time.monotonic())
