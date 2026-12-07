@@ -30,6 +30,10 @@ SITSTAND_STAND_S = 1.2
 SITSTAND_STAND_ALPHAS = (0.2, 0.2)
 SITSTAND_STAND_ACTION_SCALE = 1.1
 KICK_S = 0.4
+# Gentle Default pose: in Hold, every joint walks from where it stands to the
+# Default pose at most this fast (degrees per second). None = jump at once, as
+# the manufacturer's code does. Only Hold uses this; no policy is involved.
+HOLD_RAMP_DPS = 10.0
 CONTROL_PERIOD = 1.0 / 50.0
 IMU_CALIBRATION_SETTLE_S = .5
 IMU_CALIBRATION_MAX_RETRIES = 10
@@ -191,6 +195,7 @@ class Controller:
         self._roulade_started_at = None
         self._roulade_frames = collections.deque(maxlen=128)
         self._roulade_timing = dict(state='idle', startup_ms=None, elapsed_s=0.0)
+        self._hold_ramp = None
         self.sitstand_phase = 'idle'
         self.sitstand_until = 0.0
         self.kick_until = 0.0
@@ -730,6 +735,7 @@ class Controller:
             self._roller_stride = None
             self._finish_roller_glide_locked('interrupted')
             self.generation += 1; self.mode = mode
+            self._hold_ramp = None
             self.fault_hold = False
             self.heading.reset()
             self.recovery.reset(); self.policy_needs_reset = True
@@ -1483,6 +1489,19 @@ class Controller:
                 return 'command'
             return None
 
+    def _ramp_hold_locked(self, fb, goal):
+        """Hold: move the targets from the measured pose to the goal at HOLD_RAMP_DPS."""
+        if self._hold_ramp is None:
+            self._hold_ramp = [float(a) for a in fb.angles]
+        step = HOLD_RAMP_DPS * CONTROL_PERIOD
+        ramp = self._hold_ramp
+        for i, wanted in enumerate(goal):
+            if i != MOUTH_INDEX:
+                ramp[i] += max(-step, min(step, wanted - ramp[i]))
+        out = list(ramp)
+        out[MOUTH_INDEX] = goal[MOUTH_INDEX]
+        return out
+
     def _send_motion_locked(self, fb, command_mode, target):
         self.seq = (self.seq+1)&0xffffffff
         self.bridge.notify('duck_command', encode_command(self.seq, fb.sample_us, command_mode, target))
@@ -1960,11 +1979,14 @@ class Controller:
                 command_mode = ARM
                 # Initial enable always uses measured angles.
                 target = list(fb.angles)
+                self._hold_ramp = None  # A fresh enable starts the gentle ramp over.
                 self.arm_pending = False
                 if inferring and (rolling or picking or sitting or kicking):
                     self.policy_needs_reset = True
             else:
                 target = list(target)
+                if mode == 'hold' and HOLD_RAMP_DPS:
+                    target = self._ramp_hold_locked(fb, target)
                 if self._roller_pose and selected is self.roller_policy:
                     self._roller_pose.apply(target, time.monotonic())
                 target[MOUTH_INDEX] = mouth
