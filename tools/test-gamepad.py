@@ -11,7 +11,7 @@ from unittest.mock import Mock
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT/'python'), str(ROOT/'tools/gamepad')]
-from input_reader import normalize, is_gamepad
+from input_reader import normalize, is_gamepad, right_stick_codes
 from duck_sound import KINDS
 # Avoid FastAPI/httpx dependencies for local tests; exercise actual control code.
 source = ast.parse((ROOT/'python/gamepad.py').read_text())
@@ -87,6 +87,17 @@ class GamepadTest(unittest.TestCase):
     def test_keyboard_and_partial_devices_rejected(self):
         self.assertFalse(is_gamepad({1:[30,31],3:[0,1]}))
         self.assertTrue(is_gamepad({1:[304,305],3:[0,1,3,4]}))
+
+    def test_sony_pad_right_stick_uses_z_and_rz_not_the_triggers(self):
+        sony_caps = {1: [304, 305], 3: [0, 1, 2, 3, 4, 5]}
+        self.assertEqual(right_stick_codes(0x054c, sony_caps), (2, 5))
+        self.assertEqual(right_stick_codes(0x054c), (2, 5))
+        # A Sony pad exposing only the standard axes keeps the standard mapping.
+        self.assertEqual(right_stick_codes(0x054c, {1: [304], 3: [0, 1, 3, 4]}), (3, 4))
+        # Xbox, Switch Pro and unknown pads are unchanged.
+        self.assertEqual(right_stick_codes(0x045e, sony_caps), (3, 4))
+        self.assertEqual(right_stick_codes(0x057e, sony_caps), (3, 4))
+        self.assertEqual(right_stick_codes(0x0000), (3, 4))
 
     def test_arm_requires_new_button_press_without_lb(self):
         self.data['buttons']['start']=True

@@ -15,10 +15,26 @@ def is_gamepad(caps):
     return {0, 1, 3, 4}.issubset(set(caps.get(3, []))) and 304 in caps.get(1, [])
 
 
+# Sony pads (DualShock 4 / DualSense) under the generic HID driver put the right
+# stick on ABS_Z (2) / ABS_RZ (5) and the L2/R2 triggers on ABS_RX (3) / ABS_RY (4).
+# Reading 3/4 as the right stick then shows both triggers at rest as a full
+# deflection. Other pads keep the standard ABS_RX / ABS_RY right stick.
+SONY_VENDOR = 0x054c
+DEFAULT_RIGHT_STICK = (3, 4)
+SONY_RIGHT_STICK = (2, 5)
+
+
+def right_stick_codes(vendor, caps=None):
+    if vendor == SONY_VENDOR and (caps is None or {2, 5}.issubset(set(caps.get(3, [])))):
+        return SONY_RIGHT_STICK
+    return DEFAULT_RIGHT_STICK
+
+
 class InputReader:
     def __init__(self):
         self.lock = threading.RLock()
         self.inputs = {}
+        self.right_axes = {}
         self.selected = None
         self.state = {'connected': False, 'devices': [], 'error': ''}
         threading.Thread(target=self.run, daemon=True, name='gamepad-input').start()
@@ -46,15 +62,18 @@ class InputReader:
                     for path in paths - self.inputs.keys():
                         try:
                             dev = evdev.InputDevice(path)
-                            if not is_gamepad(dev.capabilities(absinfo=False)):
+                            caps = dev.capabilities(absinfo=False)
+                            if not is_gamepad(caps):
                                 dev.close()
                                 continue
                             self.inputs[path] = (dev, str(time.monotonic_ns()))
+                            self.right_axes[path] = right_stick_codes(dev.info.vendor, caps)
                         except OSError:
                             continue
                     for path in list(self.inputs):
                         if path not in paths:
                             self.inputs.pop(path)[0].close()
+                            self.right_axes.pop(path, None)
                 if self.selected not in self.inputs:
                     self.selected = next(iter(self.inputs), None)
                 data = {'connected': False, 'devices': [], 'error': '', 'stamp': now}
@@ -67,7 +86,8 @@ class InputReader:
                         except BlockingIOError:
                             events = []
                         axes = {}
-                        for name, code in [('lx', 0), ('ly', 1), ('rx', 3), ('ry', 4)]:
+                        rx_code, ry_code = self.right_axes.get(self.selected, DEFAULT_RIGHT_STICK)
+                        for name, code in [('lx', 0), ('ly', 1), ('rx', rx_code), ('ry', ry_code)]:
                             a = dev.absinfo(code)
                             axes[name] = normalize(a.value, a.min, a.max)
                         keys = set(dev.active_keys())
@@ -93,6 +113,7 @@ class InputReader:
                                     axes=axes, buttons=buttons)
                     except OSError:
                         self.inputs.pop(self.selected)[0].close()
+                        self.right_axes.pop(self.selected, None)
                         self.selected = None
                 data['devices'] = [{'path': p, 'name': d.name, 'selected': p == self.selected}
                                    for p, (d, _) in self.inputs.items()]
