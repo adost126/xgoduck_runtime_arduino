@@ -14,6 +14,7 @@ def application_type(base, runtime):
             super().__init__(config)
             self.aec_enabled = bool(config.get('enable_aec', False))
             self.duck_sounds = DuckSoundPlayer(self, getattr(runtime, 'config', None))
+            self.duck_sounds.mouth = getattr(runtime, 'sound_mouth', None)
 
         def _get_volume(self):
             return runtime.config.get()['volume']

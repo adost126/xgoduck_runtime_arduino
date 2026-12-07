@@ -252,6 +252,34 @@ class GamepadTest(unittest.TestCase):
         self.assertEqual(loaded.binding_message, '')
         self.assertEqual(json.loads(self.g.bindings_path.read_text()), saved)
 
+    def test_starting_layout_has_greeting_on_r1_and_chirp_on_l1_and_is_valid(self):
+        defaults = ns['DEFAULT_BINDINGS']
+        self.assertEqual((defaults['duck_greet'], defaults['duck_chirp']), ('rb', 'lb'))
+        self.assertEqual((defaults['walk'], defaults['hold'], defaults['off']), ('start', 'south', 'east'))
+        self.g.validate_bindings(dict(defaults))
+        self.assertEqual(set(defaults), set(ns['BASE_BINDINGS']))
+
+    def test_first_start_uses_the_starting_layout_and_restore_defaults_returns_to_it(self):
+        with unittest.mock.patch.object(threading.Thread, 'start'):
+            fresh = GamepadControl(self.c, Mock(), self.g.bindings_path)
+        self.assertEqual(fresh.bindings, ns['DEFAULT_BINDINGS'])
+        fresh.enabled = False
+        fresh.save_bindings(dict(ns['DEFAULT_BINDINGS'], duck_greet='north', duck_chirp=None))
+        fresh.configure(dict(operation='reset'))
+        self.assertEqual(fresh.bindings, ns['DEFAULT_BINDINGS'])
+        self.assertEqual(json.loads(self.g.bindings_path.read_text()), ns['DEFAULT_BINDINGS'])
+
+    def test_old_saved_file_never_collides_with_the_new_starting_layout(self):
+        # R1 and L1 already belong to other actions in this file; it must load unchanged.
+        saved = dict(walk='rb', hold='lb', off='south', pick='west', roulade='north')
+        self.g.bindings_path.write_text(json.dumps(saved))
+        with unittest.mock.patch.object(threading.Thread, 'start'):
+            loaded = GamepadControl(self.c, Mock(), self.g.bindings_path)
+        self.assertEqual(loaded.binding_message, '')
+        self.assertEqual((loaded.bindings['walk'], loaded.bindings['hold']), ('rb', 'lb'))
+        self.assertIsNone(loaded.bindings['duck_greet'])
+        self.assertIsNone(loaded.bindings['duck_chirp'])
+
     def test_sit_then_walk_stands_from_the_seated_pose(self):
         self.g.bindings['sit'] = 'north'
         self.c.mode = 'policy'

@@ -12,6 +12,7 @@ import wave
 from app_paths import ROOT, PRIVATE
 from audio_devices import prepare_capture, select_audio, usb_audio_cards
 from duck_sound import KINDS, sound_pcm
+from sound_mouth import BENCH_DELAY_S
 
 BENCH_DIR = ROOT / 'tools/device-test'
 sys.path.insert(0, str(BENCH_DIR))
@@ -54,6 +55,7 @@ class MediaBench(legacy.Bench):
     def __init__(self, config, volume, gate):
         self.config, self.product_volume, self.gate = config, volume, gate
         self.audio_tokens = {}
+        self.sound_mouth = None  # set by the chat process; moves the jaw for duck calls
         super().__init__()
 
     def camera_path(self):
@@ -97,6 +99,7 @@ class MediaBench(legacy.Bench):
                 elif self.audio or self.tts_busy:
                     raise ValueError('Audio is busy. Stop playback or recording first.')
                 direction = 'input' if kind in ('recording', 'listening') else 'output'
+                jaw = None  # duck-call jaw points; only set when playing a duck call
                 selected = select_audio(usb_audio_cards(), direction, self.config.get()[direction + '_device'])
                 card = selected['card']
                 if direction == 'input':
@@ -128,6 +131,8 @@ class MediaBench(legacy.Bench):
                         with wave.open(str(path), 'wb') as audio:
                             audio.setparams((1, 2, rate, 0, 'NONE', 'not compressed'))
                             audio.writeframes(pcm)
+                        if self.sound_mouth is not None:
+                            jaw = self.sound_mouth.prepare(pcm, rate)
                     if path is None or not path.is_file():
                         raise ValueError('The selected audio source is not available.')
                     self.set_volume(settings['volume'] if volume is None else volume)
@@ -143,6 +148,8 @@ class MediaBench(legacy.Bench):
                     raise
                 self.audio, self.audio_kind, self.audio_error = proc, kind, ''
                 self.audio_started = time.monotonic()
+                if jaw:
+                    self.sound_mouth.start(jaw, BENCH_DELAY_S)
                 self.audio_tokens[proc] = token
                 threading.Thread(target=self.finish_audio, args=(proc, kind, log), daemon=True).start()
                 return proc

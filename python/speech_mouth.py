@@ -16,6 +16,9 @@ WINDOWS_MS = (25, 120, 300)
 ONSET_GAIN = .7
 MEDIUM_GAIN = .35
 MOUTH_ADVANCE_S = .100
+# Local duck calls (gamepad, phone page, Duck.Quack) animate the jaw without a
+# chat session. Real voice sessions are positive, so this can never collide.
+SOUND_MOUTH_SESSION = -1
 
 
 class MouthEnvelope:

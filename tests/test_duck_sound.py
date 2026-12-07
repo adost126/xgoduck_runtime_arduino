@@ -195,6 +195,37 @@ class DuckSoundPlaybackTest(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(self.app.audio._capture_enabled)
         self.assertEqual(self.app.audio.clear_count, 0)
 
+    async def test_jaw_is_prepared_before_and_started_right_after_the_pcm_is_queued(self):
+        from sound_mouth import APP_DELAY_S
+        order = []
+        mouth = Mock()
+        mouth.prepare.side_effect = lambda *args: order.append('prepare') or [(0., 5.)]
+        mouth.start.side_effect = lambda *args: order.append(('start', len(self.app.audio.queued)))
+        self.player.mouth = mouth
+        task = await self.playing()
+        mouth.prepare.assert_called_once_with(b'\0\1' * 1600, 16000)
+        mouth.start.assert_called_once_with([(0., 5.)], APP_DELAY_S)
+        self.assertEqual(order, ['prepare', ('start', 1)])
+        self.app.audio.idle = True
+        self.assertEqual((await task)['sound']['state'], 'completed')
+        mouth.stop.assert_not_called()  # The jaw finishes its own tail.
+
+    async def test_interrupted_call_releases_the_jaw(self):
+        mouth = Mock(prepare=Mock(return_value=[(0., 5.)]))
+        self.player.mouth = mouth
+        task = await self.playing()
+        self.player.cancel('test')
+        await asyncio.gather(task, return_exceptions=True)
+        mouth.stop.assert_called_once_with()
+
+    async def test_a_call_with_no_jaw_points_still_plays(self):
+        mouth = Mock(prepare=Mock(return_value=[]))
+        self.player.mouth = mouth
+        task = await self.playing()
+        mouth.start.assert_not_called()
+        self.app.audio.idle = True
+        self.assertEqual((await task)['sound']['state'], 'completed')
+
     async def test_duplicate_call_is_rejected_without_touching_first_playback(self):
         task = await self.playing()
         with self.assertRaisesRegex(ValueError, 'busy'):

@@ -10,6 +10,8 @@ import os
 import sys
 import time
 
+from sound_mouth import APP_DELAY_S
+
 KINDS = ('alarm', 'greet', 'inquire', 'peck', 'chirp', 'coo', 'wheee')
 MAX_DEFERRED_BYTES = 256 * 1024
 
@@ -46,6 +48,7 @@ class DuckSoundPlayer:
         self.deferred_size = 0
         self.variants = dict.fromkeys(KINDS, 0)
         self.last = {'state': 'idle'}
+        self.mouth = None  # optional SoundMouth: moves the jaw while the call plays
 
     def call(self, kind):
         """Synchronous MCP/IoT executor entry; audio/state work stays on the app loop."""
@@ -132,6 +135,8 @@ class DuckSoundPlayer:
             pcm = await asyncio.to_thread(self.render, kind, os.environ.get('DUCK_DEVICE_ID', 'XGO-Duck'),
                                           variant, audio.output_rate, gain)
             pcm = amplify_sound(pcm, software_gain, gain)
+            jaw = (await asyncio.to_thread(self.mouth.prepare, pcm, audio.output_rate)
+                   if self.mouth is not None else None)
             # An existing answer/cue keeps the device. Never clear it to make room.
             until = time.monotonic() + 1.
             # SPEAKING also covers waiting for this MCP result, before the
@@ -149,6 +154,8 @@ class DuckSoundPlayer:
             audio.set_capture_enabled(False)  # Local calls must not become new ASR input.
             self.playing = True
             ticket = audio.queue_local_pcm(pcm)
+            if jaw:
+                self.mouth.start(jaw, APP_DELAY_S)
             self.variants[kind] = (variant + 1) % count
             self.last = dict(state='playing', kind=kind, variant=variant, software_gain=software_gain,
                              duration_s=len(pcm) / (2 * audio.output_rate))
@@ -175,6 +182,8 @@ class DuckSoundPlayer:
         finally:
             if ticket is not None and not completed and self.playing and audio.local_pcm_current(ticket):
                 audio.clear_play_queue()
+            if self.mouth is not None and not completed:
+                self.mouth.stop()
             self.task = None
             self._release(replay=completed)
             if not app._closing:

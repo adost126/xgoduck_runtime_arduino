@@ -456,5 +456,46 @@ class AudioHandoffTest(unittest.TestCase):
         self.assertEqual(len(set(played)), len(KINDS))
 
 
+    def test_duck_call_moves_the_jaw_only_after_aplay_started(self):
+        from sound_mouth import BENCH_DELAY_S
+        order = []
+        mouth = Mock()
+        mouth.prepare.side_effect = lambda pcm, rate: order.append(('prepare', rate)) or [(0., 5.)]
+        mouth.start.side_effect = lambda *args: order.append('start')
+        self.bench.sound_mouth = mouth
+
+        def play(cmd, **kwargs):
+            order.append('aplay')
+            return REAL_POPEN([sys.executable, '-c', 'pass'], **kwargs)
+
+        with patch('voice_media.usb_audio_cards', return_value=CARDS), \
+             patch('voice_media.subprocess.Popen', side_effect=play):
+            self.bench.audio_start('playing', source='duck-greet').wait(timeout=2)
+            until = time.monotonic() + 2
+            while self.gate.busy() and time.monotonic() < until:
+                time.sleep(.01)
+        self.assertEqual(order, [('prepare', 24000), 'aplay', 'start'])
+        mouth.start.assert_called_once_with([(0., 5.)], BENCH_DELAY_S)
+
+    def test_other_audio_and_failed_playback_never_move_the_jaw(self):
+        mouth = Mock(prepare=Mock(return_value=[(0., 5.)]))
+        self.bench.sound_mouth = mouth
+        with patch('voice_media.usb_audio_cards', return_value=CARDS), \
+             patch('voice_media.subprocess.Popen', side_effect=OSError('no aplay')):
+            with self.assertRaises(OSError):
+                self.bench.audio_start('playing', source='duck-greet')
+        mouth.start.assert_not_called()
+        self.assertFalse(self.gate.busy())
+        mouth.prepare.reset_mock()
+        with patch('voice_media.usb_audio_cards', return_value=CARDS), \
+             patch('voice_media.subprocess.Popen', side_effect=lambda cmd, **kw: REAL_POPEN([sys.executable, '-c', 'pass'], **kw)):
+            self.bench.audio_start('playing', source='duck').wait(timeout=2)
+            until = time.monotonic() + 2
+            while self.gate.busy() and time.monotonic() < until:
+                time.sleep(.01)
+        mouth.prepare.assert_not_called()
+        mouth.start.assert_not_called()
+
+
 if __name__ == '__main__':
     unittest.main()

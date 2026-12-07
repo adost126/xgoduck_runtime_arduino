@@ -17,6 +17,7 @@ from audio_devices import CaptureGain, Volume, device_identity, prepare_capture,
 from onboarding import Onboarding, ota_url
 from speech_mouth import SpeechMouthPublisher
 from mouth_ipc import MouthSender
+from sound_mouth import SoundMouth
 from connection_sounds import ConnectionSounds
 from duck_sound import DuckSoundPlayer
 from capture_channels import CaptureChannels, hardware_channels
@@ -31,6 +32,7 @@ class Runtime:
         self.volume = Volume(self.config)
         self.mouth_sender = MouthSender(os.environ.get('DUCK_MOUTH_SOCKET', str(PRIVATE / 'mouth.sock')), token)
         self.mouth = SpeechMouthPublisher(self.mouth_sender.send)
+        self.sound_mouth = SoundMouth(self.mouth_sender.send)
         self.loop = None
         self.session = None
         self.app = None
@@ -297,6 +299,7 @@ class Runtime:
         from voice_media import AudioGate, MediaBench, start_media
         self.gate = AudioGate(self)
         self.bench = MediaBench(self.config, self.volume, self.gate)
+        self.bench.sound_mouth = self.sound_mouth
         media, media_thread = start_media(self.bench, int(os.environ.get('DUCK_MEDIA_PORT', 9528)))
         ipc = JsonServer(int(os.environ.get('DUCK_VOICE_PORT', 9530)), self.token, self.dispatch)
         ipc.start()

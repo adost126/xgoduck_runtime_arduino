@@ -13,8 +13,12 @@ from duck_sound import KINDS
 
 
 SOUND_BINDINGS = {f'duck_{kind}': kind for kind in KINDS}
-DEFAULT_BINDINGS = dict(walk='start', hold='south', off='east', pick=None, roulade=None,
-                        sit=None, roller=None, left_kick=None, right_kick=None) | dict.fromkeys(SOUND_BINDINGS)
+# What an older saved file gets for actions it does not mention. Never changes,
+# so a new default can not collide with a button the file already uses.
+BASE_BINDINGS = dict(walk='start', hold='south', off='east', pick=None, roulade=None,
+                     sit=None, roller=None, left_kick=None, right_kick=None) | dict.fromkeys(SOUND_BINDINGS)
+# The starting layout: first start and "Restore defaults". R1 / L1 on a DualSense.
+DEFAULT_BINDINGS = BASE_BINDINGS | dict(duck_greet='rb', duck_chirp='lb')
 BUTTON_NAMES = ('south', 'east', 'north', 'west', 'lb', 'rb', 'back', 'start', 'guide', 'ls', 'rs',
                 'lt', 'rt', 'f1', 'f3', 'up', 'down', 'left', 'right')
 
@@ -42,7 +46,7 @@ class GamepadControl:
         self.learning = None
         self.binding_message = ''
         try:
-            bindings = DEFAULT_BINDINGS | json.loads(self.bindings_path.read_text())
+            bindings = BASE_BINDINGS | json.loads(self.bindings_path.read_text())
             self.validate_bindings(bindings)
             self.bindings = bindings
         except FileNotFoundError:

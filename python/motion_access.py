@@ -8,7 +8,7 @@ import time
 import uuid
 from controller import ACTION_PREPARE_TIMEOUT_S, BRIDGE_RECOVERY_REASON, ROLLER_YAW_LIMIT, ROULADE_S
 from recovery import Recovery
-from speech_mouth import OUTPUT_HZ, SpeechMouthMotion
+from speech_mouth import OUTPUT_HZ, SOUND_MOUTH_SESSION, SpeechMouthMotion
 from motion_feedback import (LEG_IDS, HEAD_IDS, MOUTH_ID, SERVO_IDS,
                              feedback_ready, feedback_problem)
 
@@ -233,6 +233,10 @@ class MotionAccess:
 
     def speech(self, session, utterance, sequence, points):
         with self.lock:
+            if session == SOUND_MOUTH_SESSION:
+                # A local duck call needs no chat session. SpeechMouthMotion.tick
+                # still requires hold/policy mode, enabled servos and fresh jaw feedback.
+                return self.speech_mouth.submit(session, utterance, sequence, points)
             if (isinstance(session, bool) or not isinstance(session, int)
                     or session != self.voice_session or self.clock() - self.voice_seen > .8):
                 raise ValueError('voice session ended or heartbeat is stale')
@@ -924,7 +928,8 @@ class MotionAccess:
             return {'ok': True}
 
     def _tick_speech_locked(self, status):
-        if self.voice_session is None or self.clock() - self.voice_seen > .8:
+        if ((self.voice_session is None or self.clock() - self.voice_seen > .8)
+                and self.speech_mouth.session != SOUND_MOUTH_SESSION):
             self.speech_mouth.override('voice unavailable')
         elif (self.action and self.action['state'] == 'running'
               and self.action['kind'] in ('mouth', 'pick', 'roulade', 'stand', 'sit', 'left_kick', 'right_kick')):
