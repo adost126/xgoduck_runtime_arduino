@@ -36,7 +36,7 @@ KICK_S = 0.4
 # at once, as the manufacturer's code does. Only Hold uses this; no policy.
 HOLD_RAMP_S = 1.2
 
-PARK_HEAD_FIRST_S = 0.6  # Park: neck/head arrive first, then the legs fold.
+PARK_HEAD_FIRST_S = 0.0  # Park: seconds the neck/head move alone before the legs start (0 = together).
 PARK_HEAD_INDEX = (10, 11, 12, 13)  # MOTOR_IDS positions of servos 30-33.
 
 # Park pose (MOTOR_IDS order 10-14, 20-24, 30-34): folded legs, head forward, so

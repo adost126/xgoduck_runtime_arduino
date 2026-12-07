@@ -110,7 +110,8 @@ class HoldRampTest(unittest.TestCase):
             previous = list(self.tick(previous)[7:])
         self.assertEqual([round(a, 2) for a in previous], self.c.policy.default_deg)
 
-    def test_park_moves_neck_and_head_first_and_the_legs_after(self):
+    @patch.object(controller, 'PARK_HEAD_FIRST_S', 0.6)
+    def test_park_can_move_neck_and_head_first_and_the_legs_after(self):
         legs = list(range(10))
         head = list(controller.PARK_HEAD_INDEX)
         self.assertEqual([MOTOR_IDS[i] for i in head], [30, 31, 32, 33])
@@ -126,6 +127,17 @@ class HoldRampTest(unittest.TestCase):
         for i in head:
             self.assertAlmostEqual(previous[i], controller.PARK_DEG[i], places=1)
         self.assertTrue(all(abs(previous[i] - CRouch[i]) < 1.5 for i in legs))  # Legs just starting.
+
+    def test_park_moves_neck_and_legs_together_by_default(self):
+        self.assertEqual(controller.PARK_HEAD_FIRST_S, 0.0)
+        self.f.feedback(enabled=True, angles=CRouch, targets=CRouch)
+        self.c.set_hold_pose(controller.PARK_DEG)
+        half = list(self.tick(CRouch)[7:])
+        for _ in range(self.ticks // 2 - 1):
+            half = list(self.tick(half)[7:])
+        for i in (0, 2, 10):  # A leg joint, a hip joint and the neck are all about half way.
+            done = (half[i] - CRouch[i]) / (controller.PARK_DEG[i] - CRouch[i])
+            self.assertAlmostEqual(done, .5, delta=.05)
 
     def test_park_is_forgotten_when_leaving_hold(self):
         self.c.set_hold_pose(controller.PARK_DEG)
