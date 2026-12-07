@@ -11,7 +11,7 @@ from unittest.mock import Mock
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT/'python'), str(ROOT/'tools/gamepad')]
-from input_reader import normalize, is_gamepad, right_stick_codes
+from input_reader import normalize, is_gamepad, right_stick_codes, button_codes, STANDARD_BUTTON_CODES
 from duck_sound import KINDS
 # Avoid FastAPI/httpx dependencies for local tests; exercise actual control code.
 source = ast.parse((ROOT/'python/gamepad.py').read_text())
@@ -98,6 +98,24 @@ class GamepadTest(unittest.TestCase):
         self.assertEqual(right_stick_codes(0x045e, sony_caps), (3, 4))
         self.assertEqual(right_stick_codes(0x057e, sony_caps), (3, 4))
         self.assertEqual(right_stick_codes(0x0000), (3, 4))
+
+    def test_sony_buttons_follow_xbox_positions(self):
+        generic = {1: list(range(304, 318)), 3: [0, 1, 2, 3, 4, 5]}
+        sony = button_codes(0x054c, generic)
+        # Cross = A (south), Circle = B (east), Square = X (west), Triangle = Y (north)
+        self.assertEqual((sony['south'], sony['east'], sony['west'], sony['north']), (305, 306, 304, 307))
+        # Create = View/-, Options = Menu/+, L3/R3 are the stick clicks, PS is guide
+        self.assertEqual((sony['back'], sony['start'], sony['ls'], sony['rs'], sony['guide']),
+                         (312, 313, 314, 315, 316))
+        self.assertEqual(set(sony), set(STANDARD_BUTTON_CODES))
+        self.assertEqual(len(set(sony.values())), len(sony))
+        # The touchpad (317) and the triggers (310/311) are not bound to any action.
+        self.assertFalse({310, 311, 317} & set(sony.values()))
+        # A Sony pad under a driver with standard button codes, and other pads, are unchanged.
+        standard_sony = {1: [304, 305, 307, 308, 310, 311, 314, 315, 316, 317, 318], 3: [0, 1, 3, 4]}
+        self.assertEqual(button_codes(0x054c, standard_sony), STANDARD_BUTTON_CODES)
+        self.assertEqual(button_codes(0x045e, generic), STANDARD_BUTTON_CODES)
+        self.assertEqual(button_codes(0x0000), STANDARD_BUTTON_CODES)
 
     def test_arm_requires_new_button_press_without_lb(self):
         self.data['buttons']['start']=True
