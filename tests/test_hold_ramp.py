@@ -125,5 +125,21 @@ class HoldRampTest(unittest.TestCase):
         self.assertEqual(p[MOUTH_INDEX], 0.0)
 
 
+    def test_park_reads_an_optional_custom_pose_file_each_press(self):
+        import json, tempfile
+        with tempfile.TemporaryDirectory() as d:
+            with patch.object(controller, 'DATA', Path(d)):
+                self.c.park()
+                self.assertEqual(self.c.hold_pose, controller.PARK_DEG)
+                custom = list(controller.PARK_DEG); custom[10] = 40.; custom[MOUTH_INDEX] = 9.
+                (Path(d) / 'park-pose.json').write_text(json.dumps(custom))
+                self.c.park()
+                self.assertEqual(self.c.hold_pose[10], 40.)
+                self.assertEqual(self.c.hold_pose[MOUTH_INDEX], 0.)  # Jaw is never taken from the file.
+                (Path(d) / 'park-pose.json').write_text('[1, 2]')
+                self.c.park()
+                self.assertEqual(self.c.hold_pose, controller.PARK_DEG)
+
+
 if __name__ == '__main__':
     unittest.main()

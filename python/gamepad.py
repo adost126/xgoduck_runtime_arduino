@@ -7,7 +7,6 @@ import threading
 import time
 from urllib.parse import urlsplit
 import httpx
-from controller import PARK_DEG
 from fastapi import Request
 from fastapi.responses import JSONResponse
 from duck_sound import KINDS
@@ -203,7 +202,7 @@ class GamepadControl:
             case 'hold':
                 controller.set_hold_pose(None)
             case 'park':
-                controller.set_hold_pose(PARK_DEG)
+                controller.park()
             case 'pick':
                 controller.start_pick()
             case 'roulade':

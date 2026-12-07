@@ -7,6 +7,7 @@ import secrets
 import threading
 import time
 from statistics import median
+from app_paths import DATA
 from policy import Policy
 from runtime_gains import RECOMMENDED_GAINS
 from recovery import Recovery
@@ -1500,6 +1501,20 @@ class Controller:
                     self._begin_bridge_recovery_locked('command', now)
                 return 'command'
             return None
+
+    def park(self):
+        """Hold at the Park pose; data/park-pose.json (15 angles) overrides it, re-read each press."""
+        pose = list(PARK_DEG)
+        try:
+            custom = json.loads((DATA / 'park-pose.json').read_text())
+            if (isinstance(custom, list) and len(custom) == 15
+                    and all(isinstance(a, (int, float)) and not isinstance(a, bool)
+                            and math.isfinite(a) and abs(a) <= 120 for a in custom)):
+                pose = [float(a) for a in custom]
+                pose[MOUTH_INDEX] = 0.0
+        except (OSError, ValueError):
+            pass
+        self.set_hold_pose(pose)
 
     def set_hold_pose(self, pose):
         """Enter Hold with `pose` as the goal (None = Default pose), reached gently."""
