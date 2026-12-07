@@ -34,6 +34,14 @@ KICK_S = 0.4
 # Default pose in this many seconds (all joints arrive together). None = jump
 # at once, as the manufacturer's code does. Only Hold uses this; no policy.
 HOLD_RAMP_S = 1.2
+
+# Park pose (MOTOR_IDS order 10-14, 20-24, 30-34): folded legs, head forward, so
+# torque can be cut without anything falling. Legs are mirrored left/right.
+PARK_DEG = [
+    -2.2, -2.6, 93.0, 92.2, -3.8,
+    2.2, 2.6, -93.0, -92.2, 3.8,
+    20.0, 20.0, 0.0, 0.0, 0.0,
+]
 CONTROL_PERIOD = 1.0 / 50.0
 IMU_CALIBRATION_SETTLE_S = .5
 IMU_CALIBRATION_MAX_RETRIES = 10
@@ -119,6 +127,7 @@ class RollerStopPose:
 
 
 class Controller:
+    hold_pose = None  # Class default: some tests build a Controller without __init__.
     def __init__(self, bridge, *, imu_calibration_path=None):
         self.bridge = bridge
         self.lock = threading.RLock()
@@ -197,6 +206,7 @@ class Controller:
         self._roulade_timing = dict(state='idle', startup_ms=None, elapsed_s=0.0)
         self._hold_ramp = None
         self._hold_ramp_left = 0
+        self.hold_pose = None  # None = Default pose; else the Hold goal (Park).
         self.sitstand_phase = 'idle'
         self.sitstand_until = 0.0
         self.kick_until = 0.0
@@ -736,6 +746,7 @@ class Controller:
             self._roller_stride = None
             self._finish_roller_glide_locked('interrupted')
             self.generation += 1; self.mode = mode
+            self.hold_pose = None
             self._hold_ramp = None
             self.fault_hold = False
             self.heading.reset()
@@ -1490,6 +1501,13 @@ class Controller:
                 return 'command'
             return None
 
+    def set_hold_pose(self, pose):
+        """Enter Hold with `pose` as the goal (None = Default pose), reached gently."""
+        with self.lock:
+            self.set_mode('hold')  # Any mode change drops a previous Park goal.
+            self.hold_pose = list(pose) if pose is not None else None
+            self._hold_ramp = None
+
     def _ramp_hold_locked(self, fb, goal):
         """Hold: move the targets from the measured pose to the goal in HOLD_RAMP_S."""
         if self._hold_ramp is None:
@@ -1947,7 +1965,7 @@ class Controller:
                 if self.generation == generation and self.mode in EXCLUSIVE_MODES:
                     self._disarm_now()  # Keep the MCU-side exclusive-mode watchdog alive.
             return
-        target = self.policy.default_deg
+        target = self.hold_pose or self.policy.default_deg
         if inferring:
             if phase == 'getup':
                 twist, head = [0.0]*3, [0.0]*4

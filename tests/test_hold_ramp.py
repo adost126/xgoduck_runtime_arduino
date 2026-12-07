@@ -98,6 +98,32 @@ class HoldRampTest(unittest.TestCase):
         self.tick(CRouch, enabled=False)
         self.assertIsNone(self.c._hold_ramp)
 
+    def test_park_reaches_its_own_pose_and_hold_goes_back_to_default(self):
+        self.f.feedback(enabled=True, angles=CRouch, targets=CRouch)
+        self.c.set_hold_pose(controller.PARK_DEG)
+        previous = list(CRouch)
+        for _ in range(self.ticks + 5):
+            previous = list(self.tick(previous)[7:])
+        self.assertEqual([round(a, 2) for a in previous], controller.PARK_DEG)
+        self.c.set_hold_pose(None)
+        for _ in range(self.ticks + 5):
+            previous = list(self.tick(previous)[7:])
+        self.assertEqual([round(a, 2) for a in previous], self.c.policy.default_deg)
+
+    def test_park_is_forgotten_when_leaving_hold(self):
+        self.c.set_hold_pose(controller.PARK_DEG)
+        self.c.set_mode('off')
+        self.assertIsNone(self.c.hold_pose)
+        self.c.set_mode('hold')
+        self.assertIsNone(self.c.hold_pose)
+
+    def test_park_pose_is_mirrored_and_keeps_the_jaw_closed(self):
+        p = controller.PARK_DEG
+        self.assertEqual(len(p), 15)
+        for left, right in zip(p[0:5], p[5:10]):
+            self.assertEqual(left, -right)
+        self.assertEqual(p[MOUTH_INDEX], 0.0)
+
 
 if __name__ == '__main__':
     unittest.main()

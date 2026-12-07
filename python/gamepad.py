@@ -7,6 +7,7 @@ import threading
 import time
 from urllib.parse import urlsplit
 import httpx
+from controller import PARK_DEG
 from fastapi import Request
 from fastapi.responses import JSONResponse
 from duck_sound import KINDS
@@ -16,7 +17,7 @@ SOUND_BINDINGS = {f'duck_{kind}': kind for kind in KINDS}
 # What an older saved file gets for actions it does not mention. Never changes,
 # so a new default can not collide with a button the file already uses.
 BASE_BINDINGS = dict(walk='start', hold='south', off='east', pick=None, roulade=None,
-                     sit=None, roller=None, left_kick=None, right_kick=None) | dict.fromkeys(SOUND_BINDINGS)
+                     sit=None, park=None, roller=None, left_kick=None, right_kick=None) | dict.fromkeys(SOUND_BINDINGS)
 # The starting layout: first start and "Restore defaults". R1 / L1 on a DualSense.
 DEFAULT_BINDINGS = BASE_BINDINGS | dict(duck_greet='rb', duck_chirp='lb')
 BUTTON_NAMES = ('south', 'east', 'north', 'west', 'lb', 'rb', 'back', 'start', 'guide', 'ls', 'rs',
@@ -200,7 +201,9 @@ class GamepadControl:
                 else:
                     controller.set_mode('policy')
             case 'hold':
-                controller.set_mode('hold')
+                controller.set_hold_pose(None)
+            case 'park':
+                controller.set_hold_pose(PARK_DEG)
             case 'pick':
                 controller.start_pick()
             case 'roulade':

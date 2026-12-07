@@ -247,7 +247,7 @@ class GamepadTest(unittest.TestCase):
         self.g.bindings_path.write_text(json.dumps(saved))
         with unittest.mock.patch.object(threading.Thread, 'start'):
             loaded = GamepadControl(self.c, Mock(), self.g.bindings_path)
-        expected = dict(saved, sit=None, roller=None, left_kick=None, right_kick=None) | dict.fromkeys(ns['SOUND_BINDINGS'])
+        expected = dict(saved, sit=None, park=None, roller=None, left_kick=None, right_kick=None) | dict.fromkeys(ns['SOUND_BINDINGS'])
         self.assertEqual(loaded.bindings, expected)
         self.assertEqual(loaded.binding_message, '')
         self.assertEqual(json.loads(self.g.bindings_path.read_text()), saved)
